@@ -1,0 +1,8 @@
+# WiFi credentials — never commit
+secrets.h
+
+# macOS
+.DS_Store
+
+# Unrelated project in this folder
+CatNapClub_Digiphant/
