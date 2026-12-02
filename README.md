@@ -26,6 +26,14 @@ planets' positions from NASA JPL Horizons and drives each rack with a servo
 | 2 | Square | 3, 9 |
 | 1 (bottom) | Opposition | 5, 6, 7 |
 
+### Birth chart mode (`Ambient_Horoscope_Seven` only)
+Entering a birthday loads the visitor's birth chart: where all seven planets
+were at noon UT that day. Each planet today is then compared with where
+*that same planet* was at birth (today's Venus vs birth Venus, and so on), so
+two people of the same sign get different readings. The chart is forgotten
+after 5 minutes. Typing a sign name instead compares every planet with that
+one sign.
+
 ## Setup
 1. Open a sketch folder in the Arduino IDE with the ESP32 board package installed.
 2. Copy `secrets.example.h` to `secrets.h` in that folder and fill in your WiFi.

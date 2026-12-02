@@ -5,13 +5,19 @@
   internet time server, asks NASA JPL Horizons for the geocentric ecliptic
   longitude of the seven classical planets (Sun, Moon, Mercury, Venus, Mars,
   Jupiter, Saturn), and works out how high each planet's rack should sit for
-  the user's sun sign.
+  the visitor.
 
   No servos yet: results are printed to the Serial Monitor (115200 baud).
-  Type a birthday as MM/DD/YYYY (e.g. 01/05/2000) into the Serial Monitor:
-  the sketch asks Horizons where the Sun was on that day (noon UT) to find
-  the user's sign. A sign name (e.g. "Leo") also works for quick testing.
-  The default is Capricorn.
+
+  Birth chart mode: type a birthday as MM/DD/YYYY (e.g. 01/05/2000). The
+  sketch asks Horizons where all seven planets were on that day (noon UT)
+  and compares each planet today with where THAT planet was at birth
+  (today's Venus vs birth Venus, etc.), so two people of the same sign get
+  different readings. After VISITOR_TIMEOUT_MS the chart is forgotten and
+  the display returns to the default sign.
+
+  Sign mode: type a sign name (e.g. "Leo") and every planet is compared
+  with that one sign. The default is Capricorn.
 
   Rack heights (harmony order):
     5 = Trine (top), 4 = Sextile, 3 = Conjunction, 2 = Square, 1 = Opposition
@@ -27,6 +33,7 @@
 // ---------- Settings ----------
 
 const unsigned long FETCH_INTERVAL_MS = 60UL * 60UL * 1000UL;  // once an hour
+const unsigned long VISITOR_TIMEOUT_MS = 5UL * 60UL * 1000UL;  // forget a birth chart after 5 min
 const char* HORIZONS_BASE = "https://ssd.jpl.nasa.gov/api/horizons.api";
 
 // ---------- Planets ----------
@@ -35,8 +42,10 @@ struct Planet {
   const char* name;
   const char* horizonsId;   // Horizons COMMAND value
   const char* meaning;      // what the planet represents in astrology
-  double longitude;         // ecliptic longitude, degrees 0–360
-  bool hasData;             // true once we've received at least one value
+  double longitude;         // today's ecliptic longitude, degrees 0–360
+  bool hasData;             // true once we've received today's value
+  double natalLongitude;    // where it was at the visitor's birth (noon UT)
+  bool hasNatal;            // true while a visitor's birth chart is loaded
 };
 
 // What each planet represents in astrology:
@@ -47,14 +56,15 @@ struct Planet {
 // Mars:    drive, energy, action, courage, conflict
 // Jupiter: growth, luck, abundance, optimism, wisdom
 // Saturn:  discipline, responsibility, structure, limits, time
+// The Sun must stay first: its birth position sets the visitor's sun sign.
 Planet planets[] = {
-  { "Sun",     "10",  "identity & personality",    0, false },
-  { "Moon",    "301", "emotions & instincts",      0, false },
-  { "Mercury", "199", "communication & thinking",  0, false },
-  { "Venus",   "299", "love & beauty",             0, false },
-  { "Mars",    "499", "drive & action",            0, false },
-  { "Jupiter", "599", "growth & luck",             0, false },
-  { "Saturn",  "699", "discipline & structure",    0, false },
+  { "Sun",     "10",  "identity & personality",    0, false, 0, false },
+  { "Moon",    "301", "emotions & instincts",      0, false, 0, false },
+  { "Mercury", "199", "communication & thinking",  0, false, 0, false },
+  { "Venus",   "299", "love & beauty",             0, false, 0, false },
+  { "Mars",    "499", "drive & action",            0, false, 0, false },
+  { "Jupiter", "599", "growth & luck",             0, false, 0, false },
+  { "Saturn",  "699", "discipline & structure",    0, false, 0, false },
 };
 const int NUM_PLANETS = sizeof(planets) / sizeof(planets[0]);
 
@@ -73,13 +83,16 @@ const char* ASPECT_FOR_HEIGHT[6] = {
   "", "Opposition", "Square", "Conjunction", "Sextile", "Trine"
 };
 
-int userSign = 9;  // Capricorn
+const int DEFAULT_SIGN = 9;  // Capricorn
+int userSign = DEFAULT_SIGN;   // the visitor's sun sign
 
 // ---------- Globals ----------
 
 WiFiMulti wifiMulti;
 unsigned long lastFetchMs = 0;
 bool fetchedOnce = false;
+bool chartLoaded = false;        // a visitor's birth chart is in use
+unsigned long chartLoadedMs = 0;
 
 // ---------- WiFi + time ----------
 
@@ -254,9 +267,19 @@ int rackHeightFor(int planetSign, int userSignIndex) {
   return HEIGHT_FOR_SIGNS_AWAY[signsAway];
 }
 
+// What each planet is compared against: its own birth sign when a birth
+// chart is loaded, otherwise the visitor's sun sign.
+int referenceSignFor(const Planet& p) {
+  return p.hasNatal ? signIndexOf(p.natalLongitude) : userSign;
+}
+
 void printReport() {
   Serial.println();
-  Serial.printf("Planets for %s:\n", SIGNS[userSign]);
+  if (chartLoaded) {
+    Serial.printf("Today's sky vs your birth chart (Sun in %s):\n", SIGNS[userSign]);
+  } else {
+    Serial.printf("Today's sky vs %s:\n", SIGNS[userSign]);
+  }
   for (int i = 0; i < NUM_PLANETS; i++) {
     Planet& p = planets[i];
     if (!p.hasData) {
@@ -264,12 +287,19 @@ void printReport() {
       continue;
     }
     int sign = signIndexOf(p.longitude);
-    int height = rackHeightFor(sign, userSign);
-    Serial.printf("  %-8s %7.2f deg  %-12s -> height %d (%-11s)  %s\n",
-                  p.name, p.longitude, SIGNS[sign],
+    int ref = referenceSignFor(p);
+    int height = rackHeightFor(sign, ref);
+    Serial.printf("  %-8s today %-11s vs %s %-11s -> height %d (%-11s)  %s\n",
+                  p.name, SIGNS[sign], p.hasNatal ? "birth" : "sign ", SIGNS[ref],
                   height, ASPECT_FOR_HEIGHT[height], p.meaning);
   }
   Serial.println("Type a birthday (MM/DD/YYYY) or a sign name.");
+}
+
+// Forget the visitor's birth chart.
+void clearChart() {
+  for (int i = 0; i < NUM_PLANETS; i++) planets[i].hasNatal = false;
+  chartLoaded = false;
 }
 
 // ---------- Birthday -> sun sign ----------
@@ -328,9 +358,10 @@ int approxSignFromDate(int month, int day) {
   return (day >= cutoffDay[month - 1]) ? s : (s + 11) % 12;
 }
 
-// Find where the Sun was at noon UT on the birthday and use its sign.
-// The birthday is only used here and is not stored or printed.
-void setSignFromBirthday(int month, int day, int year) {
+// Load the visitor's birth chart: where all seven planets were at noon UT on
+// their birthday. The birthday itself is not stored or printed; the chart is
+// kept only until VISITOR_TIMEOUT_MS or the next visitor.
+void setChartFromBirthday(int month, int day, int year) {
   int nextDay = day + 1, nextMonth = month, nextYear = year;
   if (nextDay > daysInMonth(month, year)) {
     nextDay = 1;
@@ -340,16 +371,39 @@ void setSignFromBirthday(int month, int day, int year) {
   snprintf(start, sizeof(start), "%04d-%02d-%02d 12:00", year, month, day);
   snprintf(stop, sizeof(stop), "%04d-%02d-%02d 12:00", nextYear, nextMonth, nextDay);
 
-  Serial.println("Looking up where the Sun was on that birthday...");
-  double sunLon;
-  if (WiFi.status() == WL_CONNECTED &&
-      fetchLongitudeAt("Birth Sun", "10", String(start), String(stop), sunLon)) {
-    userSign = signIndexOf(sunLon);
-    Serial.printf("Sun was at %.2f deg -> %s\n", sunLon, SIGNS[userSign]);
+  clearChart();
+  Serial.println("Reading your birth chart from JPL Horizons...");
+  int loaded = 0;
+  if (WiFi.status() == WL_CONNECTED) {
+    for (int i = 0; i < NUM_PLANETS; i++) {
+      Planet& p = planets[i];
+      double lon;
+      if (fetchLongitudeAt(p.name, p.horizonsId, String(start), String(stop), lon)) {
+        p.natalLongitude = lon;
+        p.hasNatal = true;
+        loaded++;
+      }
+      delay(500);  // be polite to the server between requests
+    }
+  }
+
+  // Sun sign: from the birth Sun if we got it, otherwise the date table.
+  Planet& sun = planets[0];
+  if (sun.hasNatal) {
+    userSign = signIndexOf(sun.natalLongitude);
   } else {
     userSign = approxSignFromDate(month, day);
-    Serial.printf("Couldn't reach Horizons; using date table -> %s\n", SIGNS[userSign]);
+    Serial.println("Couldn't get the birth Sun; using the date table for the sign.");
   }
+
+  // Any planet we couldn't fetch is compared with the sun sign instead.
+  if (loaded < NUM_PLANETS) {
+    Serial.printf("Loaded %d of %d birth positions; the rest use the sun sign.\n",
+                  loaded, NUM_PLANETS);
+  }
+
+  chartLoaded = loaded > 0;
+  chartLoadedMs = millis();
   printReport();
 }
 
@@ -365,7 +419,7 @@ void checkSerialInput() {
   if (input.indexOf('/') >= 0) {
     int month, day, year;
     if (parseBirthday(input, month, day, year)) {
-      setSignFromBirthday(month, day, year);
+      setChartFromBirthday(month, day, year);
     } else {
       Serial.println("That isn't a valid birthday. Use MM/DD/YYYY, e.g. 01/05/2000.");
     }
@@ -375,6 +429,7 @@ void checkSerialInput() {
   // Sign name (handy for testing)
   for (int i = 0; i < 12; i++) {
     if (input.equalsIgnoreCase(SIGNS[i])) {
+      clearChart();
       userSign = i;
       printReport();
       return;
@@ -408,6 +463,15 @@ void loop() {
     }
     lastFetchMs = millis();
     fetchedOnce = true;
+  }
+
+  // Forget the visitor's chart after a while and return to the default sign
+  if (chartLoaded && millis() - chartLoadedMs >= VISITOR_TIMEOUT_MS) {
+    clearChart();
+    userSign = DEFAULT_SIGN;
+    Serial.println();
+    Serial.println("Visitor timed out; back to the default sign.");
+    printReport();
   }
 
   checkSerialInput();
