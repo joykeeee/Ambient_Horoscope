@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambient Horoscope</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --marble: #f6f2ea;
+    --marble-2: #ece6da;
+    --ink: #1c2238;
+    --ink-soft: #4a4f63;
+    --night: #141a2e;
+    --night-2: #222a47;
+    --gold: #b08a3e;
+    --gold-soft: #d9c08a;
+    --clay: #b5523b;
+    --line: #d8cfbf;
+    --serif: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M0 22H24M20 22V2H4V18H16V6H8V14H12' fill='none' stroke='%23b08a3e' stroke-width='1.6'/%3E%3C/svg%3E");
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--ink);
+    background: var(--marble);
+  }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; line-height: 1.15; margin: 0; }
+  p { margin: 0 0 1em; }
+  a { color: inherit; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  .eyebrow {
+    font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--gold); font-weight: 600; margin-bottom: 10px;
+  }
+  .meander { height: 24px; background: var(--meander) repeat-x; opacity: 0.55; }
+  .glyph { font-family: "Apple Symbols", "Segoe UI Symbol", "DejaVu Sans", serif; }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    color: var(--marble);
+    background:
+      radial-gradient(1.2px 1.2px at 12% 22%, #fff9 50%, transparent 51%),
+      radial-gradient(1px 1px at 28% 68%, #fff7 50%, transparent 51%),
+      radial-gradient(1.4px 1.4px at 44% 30%, #fffa 50%, transparent 51%),
+      radial-gradient(1px 1px at 63% 76%, #fff6 50%, transparent 51%),
+      radial-gradient(1.3px 1.3px at 77% 18%, #fff9 50%, transparent 51%),
+      radial-gradient(1px 1px at 88% 58%, #fff7 50%, transparent 51%),
+      radial-gradient(1px 1px at 6% 84%, #fff6 50%, transparent 51%),
+      radial-gradient(1.2px 1.2px at 54% 12%, #fff8 50%, transparent 51%),
+      radial-gradient(ellipse at 70% 0%, var(--night-2), var(--night) 70%);
+  }
+  .hero-inner {
+    max-width: 1100px; margin: 0 auto; padding: 0 24px;
+    display: grid; grid-template-columns: 120px minmax(0, 1fr) 120px; gap: 32px;
+    align-items: end;
+  }
+  .hero-text { padding: 88px 0 72px; text-align: center; }
+  .hero-pillar { width: 120px; height: auto; display: block; color: var(--gold-soft); opacity: 0.85; }
+  .hero-pillar .fill { fill: #ffffff0d; }
+  @media (max-width: 760px) {
+    .hero-inner { grid-template-columns: minmax(0, 1fr); }
+    .hero-pillar { display: none; }
+  }
+  .hero h1 { font-size: clamp(44px, 7vw, 76px); font-weight: 500; letter-spacing: 0.01em; }
+  .hero h1 em { color: var(--gold-soft); font-style: italic; }
+  .hero p.lead { font-size: 19px; max-width: 560px; color: #d7d9e4; margin: 18px auto 0; }
+  .hero .planets-row {
+    margin-top: 34px; display: flex; justify-content: center; gap: 22px; font-size: 26px; color: var(--gold-soft);
+  }
+  .hero .planets-row span { opacity: 0.9; }
+  .hero-actions { margin-top: 36px; display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+
+  .btn {
+    font: 600 15px var(--sans); border-radius: 999px; padding: 12px 22px;
+    border: 1px solid transparent; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn-gold { background: var(--gold); color: #fff; }
+  .btn-gold:hover:not(:disabled) { background: #9a7733; }
+  .btn-navy { background: var(--ink); color: #fff; }
+  .btn-navy:hover:not(:disabled) { background: #2d3656; }
+  .btn-ghost { background: transparent; color: var(--marble); border-color: #ffffff55; }
+  .btn-ghost:hover { border-color: var(--gold-soft); }
+  .btn-outline { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn-outline:hover:not(:disabled) { border-color: var(--gold); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  section { padding: 80px 0; }
+  section h2 { font-size: clamp(32px, 4.5vw, 44px); margin-bottom: 14px; }
+  section .intro { color: var(--ink-soft); max-width: 620px; font-size: 17px; }
+
+  /* ---------- Consult ---------- */
+  .consult-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 28px; margin-top: 36px; }
+  @media (max-width: 860px) { .consult-grid { grid-template-columns: minmax(0, 1fr); } }
+  .card {
+    background: #fffdf8; border: 1px solid var(--line); border-radius: 14px; padding: 26px;
+  }
+  .card h3 { font-size: 24px; margin-bottom: 6px; }
+  .step-label { font-size: 13px; color: var(--ink-soft); margin-bottom: 14px; }
+  .status {
+    display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-soft);
+    margin: 14px 0 0;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #b9b2a3; flex: none; }
+  .dot.on { background: #4f8a5b; }
+  .dot.busy { background: var(--gold); animation: pulse 1.2s infinite; }
+  .dot.err { background: var(--clay); }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  .divider { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
+  label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+  input[type=date] {
+    width: 100%; font: 16px var(--sans); color: var(--ink); padding: 11px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  }
+  input[type=date]:focus { outline: 2px solid var(--gold-soft); border-color: var(--gold); }
+  .form-row { display: flex; flex-direction: column; gap: 14px; }
+  .note { font-size: 13px; color: var(--ink-soft); margin-top: 14px; }
+  .warn {
+    font-size: 14px; background: #fbeee9; border: 1px solid #ecc9bd; color: #7d3524;
+    padding: 12px 14px; border-radius: 10px; margin-bottom: 16px;
+  }
+
+  /* Results */
+  .result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .your-sign { font-family: var(--serif); font-size: 34px; }
+  .your-sign small { display: block; font-family: var(--sans); font-size: 13px; color: var(--ink-soft); }
+  .empty { color: var(--ink-soft); font-size: 15px; padding: 30px 0 10px; }
+
+  .temple {
+    display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px;
+    margin-top: 22px; align-items: end;
+  }
+  .col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .shaft-wrap {
+    height: 190px; width: 100%; max-width: 54px; position: relative;
+    background: repeating-linear-gradient(to top, transparent 0 37px, var(--line) 37px 38px);
+    border-bottom: 3px solid var(--ink);
+  }
+  .shaft {
+    position: absolute; left: 6px; right: 6px; bottom: 0; height: 0;
+    background:
+      repeating-linear-gradient(to right, #00000010 0 2px, transparent 2px 7px),
+      linear-gradient(to right, #e9e2d3, #fbf8f1 45%, #dcd3c1);
+    border: 1px solid #cbbfa8; border-bottom: 0;
+    transition: height 1.6s cubic-bezier(.3,.7,.3,1);
+  }
+  .shaft::before {
+    content: ""; position: absolute; left: -6px; right: -6px; top: -7px; height: 7px;
+    background: var(--gold); border-radius: 2px;
+  }
+  .col .g { font-size: 22px; line-height: 1; }
+  .col .n { font-size: 13px; font-weight: 600; }
+  .col .a { font-size: 12px; color: var(--ink-soft); text-align: center; min-height: 18px; }
+  .col .m {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    font-size: 11.5px; font-weight: 500; color: var(--clay); text-align: center;
+    margin-top: -6px; line-height: 1.3;
+  }
+  .col .m .theme-icon { width: 14px; height: 14px; margin: 0; }
+  @media (max-width: 640px) { .col .m .theme-icon { display: none; } .col .m { font-size: 10px; } }
+  .col.tbd .shaft { opacity: 0.25; }
+
+  table.report { width: 100%; border-collapse: collapse; margin-top: 26px; font-size: 14px; }
+  table.report th { text-align: left; font-weight: 600; color: var(--ink-soft); font-size: 12px;
+    text-transform: uppercase; letter-spacing: 0.08em; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  table.report td { padding: 9px 6px; border-bottom: 1px solid var(--marble-2); }
+  .lvl { display: inline-flex; gap: 3px; vertical-align: middle; }
+  .lvl i { width: 7px; height: 12px; border-radius: 1px; background: var(--marble-2); }
+  .lvl i.f { background: var(--gold); }
+
+  details.device { margin-top: 22px; }
+  details.device summary { cursor: pointer; font-size: 14px; color: var(--ink-soft); }
+  .levels { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+  .levels .btn { padding: 8px 14px; font-size: 13px; }
+  pre.log {
+    background: var(--night); color: #cfd3e3; font: 12px/1.5 ui-monospace, Menlo, monospace;
+    padding: 14px; border-radius: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 0;
+  }
+
+  /* ---------- Planets ---------- */
+  .planets { background: var(--marble-2); }
+  .planet-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 18px; margin-top: 36px;
+  }
+  .planet {
+    background: #fffdf8; border: 1px solid var(--line); border-radius: 14px; padding: 22px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .planet .top { display: flex; align-items: center; justify-content: space-between; }
+  .planet .g { font-size: 34px; color: var(--gold); line-height: 1; }
+  .planet .god { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
+  .planet h3 { font-size: 28px; margin-top: 8px; }
+  .planet .theme {
+    font-weight: 600; color: var(--clay); font-size: 14px;
+    display: flex; align-items: flex-start; gap: 8px;
+  }
+  .theme-icon {
+    width: 20px; height: 20px; flex: none; margin-top: 1px;
+    fill: none; stroke: currentColor; stroke-width: 1.6;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .planet p { font-size: 14px; color: var(--ink-soft); margin: 4px 0 0; }
+
+  /* ---------- How ---------- */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 36px; counter-reset: s; }
+  @media (max-width: 860px) { .steps { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } }
+  .step { border-top: 2px solid var(--gold); padding-top: 16px; }
+  .step::before {
+    counter-increment: s; content: counter(s, upper-roman);
+    font-family: var(--serif); font-size: 26px; color: var(--gold); display: block; margin-bottom: 6px;
+  }
+  .step h3 { font-size: 22px; margin-bottom: 6px; }
+  .step p { font-size: 14px; color: var(--ink-soft); }
+
+  .aspects { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 48px; align-items: start; }
+  @media (max-width: 860px) { .aspects { grid-template-columns: 1fr; } }
+  table.aspect-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  table.aspect-table th, table.aspect-table td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+  table.aspect-table th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); font-weight: 600; }
+  table.aspect-table td:first-child { font-family: var(--serif); font-size: 20px; font-weight: 600; }
+
+  /* ---------- Makers ---------- */
+  .makers { background: var(--marble-2); }
+  .maker-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 18px; margin-top: 36px; max-width: 760px;
+  }
+  .maker {
+    background: #fffdf8; border: 1px solid var(--line); border-radius: 14px; padding: 24px;
+    display: flex; gap: 18px; align-items: flex-start;
+  }
+  .monogram {
+    flex: none; width: 56px; height: 56px; border-radius: 50%;
+    border: 1.5px solid var(--gold); color: var(--gold);
+    display: grid; place-items: center;
+    font-family: var(--serif); font-size: 22px; font-weight: 600; letter-spacing: 0.02em;
+  }
+  .maker h3 { font-size: 26px; margin-top: 4px; }
+  .maker ul.contact { list-style: none; padding: 0; margin: 8px 0 0; font-size: 14px; color: var(--ink-soft); }
+  .maker ul.contact:empty { display: none; }
+  .maker ul.contact li + li { margin-top: 2px; }
+  .maker ul.contact a { color: var(--ink); text-decoration-color: var(--gold-soft); text-underline-offset: 3px; }
+  .maker ul.contact a:hover { color: var(--clay); }
+
+  /* ---------- Loading overlay ("the oracle") ---------- */
+  #results { position: relative; min-height: 440px; }
+  .oracle {
+    position: absolute; inset: -1px; z-index: 5; border-radius: 14px; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 26px; padding: 24px; text-align: center; color: var(--gold-soft);
+    background: radial-gradient(ellipse at 50% 40%, #2a3358 0%, var(--night) 70%);
+    opacity: 0; visibility: hidden; transition: opacity .7s ease, visibility 0s linear .7s;
+  }
+  .oracle.show { opacity: 1; visibility: visible; transition: opacity .7s ease; }
+  .oracle .star {
+    position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff;
+    opacity: .15; animation: twinkle 3s ease-in-out infinite;
+  }
+  @keyframes twinkle { 50% { opacity: .9; transform: scale(1.6); } }
+
+  .orrery { position: relative; width: 230px; height: 230px; flex: none; }
+  .orrery .ring {
+    position: absolute; border-radius: 50%; border: 1px solid #d9c08a40;
+    animation: spin 80s linear infinite;
+  }
+  .orrery .ring.zodiac { inset: 0; }
+  .orrery .ring.orbit { inset: 46px; border-style: dashed; border-color: #d9c08a55;
+    animation-duration: 36s; animation-direction: reverse; }
+  .orrery .ring.halo { inset: 84px; border-color: #d9c08a30; animation: none; }
+  .orrery .ring span {
+    position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px;
+    display: grid; place-items: center; font-size: 16px; line-height: 1;
+  }
+  .orrery .ring.zodiac span { font-size: 15px; opacity: .75; }
+  .orrery .ring.orbit span { color: #f3e3bd; font-size: 17px; }
+  .orrery .core {
+    position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff6dc 0%, var(--gold-soft) 45%, transparent 72%);
+    box-shadow: 0 0 30px 8px #d9c08a55;
+    animation: breathe 3.2s ease-in-out infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes breathe { 50% { transform: scale(1.35); box-shadow: 0 0 46px 14px #d9c08a70; } }
+
+  .oracle h3 {
+    font-family: var(--serif); font-style: italic; font-weight: 500;
+    font-size: clamp(24px, 3vw, 30px); color: var(--marble); letter-spacing: .01em;
+  }
+  .oracle h3 .dots span { animation: dot 1.8s infinite; opacity: 0; }
+  .oracle h3 .dots span:nth-child(2) { animation-delay: .3s; }
+  .oracle h3 .dots span:nth-child(3) { animation-delay: .6s; }
+  @keyframes dot { 30%, 70% { opacity: 1; } }
+  .oracle .sub {
+    margin-top: 10px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase;
+    color: var(--gold-soft); min-height: 18px; transition: opacity .5s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .orrery .ring, .orrery .core, .oracle .star, .oracle h3 .dots span { animation: none; }
+    .oracle h3 .dots span { opacity: 1; }
+  }
+
+  footer { background: var(--night); color: #aeb3c6; font-size: 14px; }
+  footer .wrap { padding-top: 36px; padding-bottom: 36px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <!-- Ionic column, drawn once and reused on both sides -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="pillar" viewBox="0 0 120 413">
+      <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <!-- capital: abacus, volutes, echinus -->
+        <rect x="6" y="6" width="108" height="10" rx="1"/>
+        <path d="M20 16h80"/>
+        <path d="M22 16c-10 0-16 7-16 15s6 14 14 14 12-5 12-11-4-9-9-9-7 3-7 6 2 5 4 5"/>
+        <path d="M98 16c10 0 16 7 16 15s-6 14-14 14-12-5-12-11 4-9 9-9 7 3 7 6-2 5-4 5"/>
+        <path d="M32 30h56"/>
+        <path d="M30 40c8 8 52 8 60 0"/>
+        <!-- neck rings -->
+        <rect x="28" y="50" width="64" height="6" rx="1"/>
+        <!-- shaft (slight taper) with flutes -->
+        <path class="fill" d="M31 56L34 368H86L89 56Z"/>
+        <path d="M41 62L42.5 362M50.5 62L51 362M60 62V362M69.5 62L69 362M79 62L77.5 362"/>
+        <!-- base: torus, plinth, step -->
+        <rect x="28" y="368" width="64" height="9" rx="4.5"/>
+        <rect x="22" y="377" width="76" height="9" rx="4.5"/>
+        <rect x="14" y="386" width="92" height="12" rx="1"/>
+        <rect x="6" y="398" width="108" height="14" rx="1"/>
+      </g>
+    </symbol>
+  </svg>
+  <div class="hero-inner">
+    <svg class="hero-pillar" viewBox="0 0 120 413" aria-hidden="true"><use href="#pillar"/></svg>
+    <div class="hero-text">
+    <div class="eyebrow">An ambient oracle</div>
+    <h1>Ambient <em>Horoscope</em></h1>
+    <p class="lead">Seven pillars rise and fall with the sky. Tell the oracle the day you were born, and each planet's column settles at a height that shows how today's heavens meet the sky you were born under.</p>
+    <div class="planets-row glyph" aria-hidden="true">
+      <span>☉&#xFE0E;</span><span>☽&#xFE0E;</span><span>☿&#xFE0E;</span><span>♀&#xFE0E;</span><span>♂&#xFE0E;</span><span>♃&#xFE0E;</span><span>♄&#xFE0E;</span>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-gold" href="#consult">Consult the sky</a>
+      <a class="btn btn-ghost" href="#how">How it works</a>
+    </div>
+    </div>
+    <svg class="hero-pillar" viewBox="0 0 120 413" aria-hidden="true"><use href="#pillar"/></svg>
+  </div>
+  <div class="meander"></div>
+</header>
+
+<main>
+  <!-- ================= CONSULT ================= -->
+  <section id="consult">
+    <div class="wrap">
+      <div class="eyebrow">Consult the sky</div>
+      <h2>Enter your birthday</h2>
+      <p class="intro">Connect the device with its USB cable, then enter your birthday. The racks move as soon as the oracle has read the sky.</p>
+
+      <div class="consult-grid">
+        <div class="card">
+          <div id="unsupported" class="warn" hidden>
+            This browser can't talk to the device. Please open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on a computer.
+          </div>
+
+          <h3>1. Connect the device</h3>
+          <div class="step-label">Plug the ESP32 into this computer by USB.</div>
+          <button id="connectBtn" class="btn btn-navy" type="button">Connect device</button>
+          <div class="status" role="status" aria-live="polite">
+            <span id="dot" class="dot"></span><span id="statusText">Not connected</span>
+          </div>
+
+          <hr class="divider">
+
+          <h3>2. Your birthday</h3>
+          <form id="birthForm" class="form-row">
+            <div>
+              <label for="birthday">Date of birth</label>
+              <input type="date" id="birthday" required min="1900-01-01">
+            </div>
+            <button id="sendBtn" class="btn btn-navy" type="submit" disabled>Raise the columns</button>
+          </form>
+          <p class="note">Your birthday goes only to the device on your desk. It's used to read your birth chart, which the device forgets after 5 minutes.</p>
+
+          <details class="device">
+            <summary>Device tools</summary>
+            <p class="note" style="margin-top:10px">Move every rack to one level, to check the mechanism.</p>
+            <div class="levels">
+              <button class="btn btn-outline lvl-btn" data-level="1" type="button" disabled>Level 1</button>
+              <button class="btn btn-outline lvl-btn" data-level="2" type="button" disabled>2</button>
+              <button class="btn btn-outline lvl-btn" data-level="3" type="button" disabled>3</button>
+              <button class="btn btn-outline lvl-btn" data-level="4" type="button" disabled>4</button>
+              <button class="btn btn-outline lvl-btn" data-level="5" type="button" disabled>5</button>
+            </div>
+            <pre class="log" id="log" aria-label="Device messages"></pre>
+          </details>
+        </div>
+
+        <div class="card" id="results">
+          <div class="oracle" id="oracle" aria-hidden="true">
+            <div class="orrery">
+              <div class="ring zodiac" id="zodiacRing"></div>
+              <div class="ring orbit" id="planetRing"></div>
+              <div class="ring halo"></div>
+              <div class="core"></div>
+            </div>
+            <div>
+              <h3>The stars are determining your fate<span class="dots"><span>.</span><span>.</span><span>.</span></span></h3>
+              <div class="sub" id="oracleSub">Consulting Helios</div>
+            </div>
+          </div>
+          <div class="result-head">
+            <div class="your-sign" id="yourSign">
+              <small id="signLabel">Your sun sign</small>
+              <span id="signName">—</span>
+            </div>
+            <div class="note" id="resultNote" style="margin:0"></div>
+          </div>
+
+          <div class="temple" id="temple" aria-label="Rack heights"></div>
+
+          <p class="empty" id="emptyMsg">Connect the device to see where each planet's column stands today.</p>
+          <table class="report" id="report" hidden>
+            <thead><tr><th>Planet</th><th>Today in</th><th id="refHead">At your birth</th><th>Aspect</th><th>Height</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PLANETS ================= -->
+  <section id="planets" class="planets">
+    <div class="wrap">
+      <div class="eyebrow">The seven wanderers</div>
+      <h2>The planets it follows</h2>
+      <p class="intro">The Greeks called them <em>planētai</em>, "wanderers": the seven lights that move against the fixed stars. Each has its own column.</p>
+      <div class="planet-grid" id="planetGrid"></div>
+    </div>
+  </section>
+
+  <!-- ================= HOW ================= -->
+  <section id="how">
+    <div class="wrap">
+      <div class="eyebrow">How it works</div>
+      <h2>From the sky to the columns</h2>
+      <p class="intro">A small ESP32 computer reads real planetary positions and turns them into movement. A micro servo turns a geared pinion, and the pinion lifts each column's rack, 15&nbsp;mm at a time.</p>
+
+      <div class="steps">
+        <div class="step">
+          <h3>Your birth chart</h3>
+          <p>The device asks NASA's JPL Horizons service where all seven planets stood on the day you were born. That is your birth chart, and the Sun's place in it gives your sun sign.</p>
+        </div>
+        <div class="step">
+          <h3>Today's sky</h3>
+          <p>It fetches where all seven planets are today, and refreshes every hour so the columns follow the sky.</p>
+        </div>
+        <div class="step">
+          <h3>The aspect</h3>
+          <p>Each planet is compared with itself: today's Venus with your birth Venus, today's Mars with your birth Mars. The number of signs between them names the aspect: trine, sextile, conjunction, square or opposition.</p>
+        </div>
+        <div class="step">
+          <h3>The columns rise</h3>
+          <p>The more harmonious the aspect, the higher the column. Five levels, from 0 to 60&nbsp;mm.</p>
+        </div>
+      </div>
+
+      <div class="aspects">
+        <div>
+          <h3 style="font-size:28px;margin-bottom:10px">Reading the heights</h3>
+          <p class="intro" style="font-size:15px">A tall column means that planet is in an easy, flowing relationship with where it stood when you were born. A low one means tension or contrast.</p>
+        </div>
+        <table class="aspect-table">
+          <thead><tr><th>Aspect</th><th>Signs apart</th><th>Column</th></tr></thead>
+          <tbody>
+            <tr><td>Trine</td><td>4 or 8</td><td><span class="lvl"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></span> Highest</td></tr>
+            <tr><td>Sextile</td><td>2 or 10</td><td><span class="lvl"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span> 4</td></tr>
+            <tr><td>Conjunction</td><td>0, 1 or 11</td><td><span class="lvl"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span> 3</td></tr>
+            <tr><td>Square</td><td>3 or 9</td><td><span class="lvl"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span> 2</td></tr>
+            <tr><td>Opposition</td><td>5, 6 or 7</td><td><span class="lvl"><i class="f"></i><i></i><i></i><i></i><i></i></span> Lowest</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MAKERS ================= -->
+  <section id="makers" class="makers">
+    <div class="wrap">
+      <div class="eyebrow">The makers</div>
+      <h2>Made by</h2>
+      <div class="maker-grid">
+        <article class="maker">
+          <div class="monogram" aria-hidden="true">SS</div>
+          <div>
+            <h3>Sreesneha Sudarsan</h3>
+            <!-- CONTACT: put each detail on its own <li>. Examples:
+                 <li><a href="mailto:name@example.com">name@example.com</a></li>
+                 <li><a href="https://www.linkedin.com/in/yourname">LinkedIn</a></li>
+                 <li><a href="https://yourportfolio.com">Portfolio</a></li>
+                 Leave the list empty and it stays hidden. -->
+            <ul class="contact"></ul>
+          </div>
+        </article>
+        <article class="maker">
+          <div class="monogram" aria-hidden="true">JK</div>
+          <div>
+            <h3>Joyce H Kung</h3>
+            <!-- CONTACT: same format as above -->
+            <ul class="contact"></ul>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="meander" style="opacity:.35"></div>
+  <div class="wrap">Ambient Horoscope · Made by Sreesneha Sudarsan &amp; Joyce H Kung · Planet positions from NASA JPL Horizons.</div>
+</footer>
+
+<script>
+// ---------------- Planet data ----------------
+const PLANETS = [
+  { name: "Sun",     glyph: "☉", god: "Helios",    theme: "Identity & personality",
+    text: "Your core self: vitality, purpose and the light you bring into a room." },
+  { name: "Moon",    glyph: "☽", god: "Selene",    theme: "Emotions & instincts",
+    text: "Moods, comfort and the inner tides that move beneath the surface." },
+  { name: "Mercury", glyph: "☿", god: "Hermes",    theme: "Communication & mind",
+    text: "Messenger of the gods: words, learning, quick thinking and travel." },
+  { name: "Venus",   glyph: "♀", god: "Aphrodite", theme: "Love & beauty",
+    text: "Relationships, pleasure, art and the things you hold dear." },
+  { name: "Mars",    glyph: "♂", god: "Ares",      theme: "Drive & action",
+    text: "Energy, courage and the push to act, or to fight for what you want." },
+  { name: "Jupiter", glyph: "♃", god: "Zeus",      theme: "Growth & luck",
+    text: "King of the gods: abundance, optimism, wisdom and good fortune." },
+  { name: "Saturn",  glyph: "♄", god: "Kronos",    theme: "Discipline & structure",
+    text: "Lord of time: responsibility, limits and the rewards of patience." },
+];
+// Line icons for what each planet stands for (24x24, drawn with strokes)
+const THEME_ICONS = {
+  // Identity: a person
+  Sun: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>',
+  // Emotions: tides
+  Moon: '<path d="M2 7c1.7-1.3 3.3-1.3 5 0s3.3 1.3 5 0 3.3-1.3 5 0 3.3 1.3 5 0"/>' +
+        '<path d="M2 12c1.7-1.3 3.3-1.3 5 0s3.3 1.3 5 0 3.3-1.3 5 0 3.3 1.3 5 0"/>' +
+        '<path d="M2 17c1.7-1.3 3.3-1.3 5 0s3.3 1.3 5 0 3.3-1.3 5 0 3.3 1.3 5 0"/>',
+  // Communication: speech bubble
+  Mercury: '<path d="M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/>' +
+           '<path d="M8 9h8M8 12h5"/>',
+  // Love: heart
+  Venus: '<path d="M12 20s-7-4.4-9-8.6C1.6 8.4 3.4 5 6.8 5c2 0 3.4 1.1 5.2 3 1.8-1.9 3.2-3 5.2-3 3.4 0 5.2 3.4 3.8 6.4C19 15.6 12 20 12 20z"/>',
+  // Drive: flame
+  Mars: '<path d="M12 2.5c1 3.6 5.5 5.8 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.4 1.2-4 2.4-5.2.3 1.8 1.1 2.8 2.3 3.3C10.9 8.3 11.4 5.2 12 2.5z"/>',
+  // Luck: four-leaf clover
+  Jupiter: '<circle cx="8.7" cy="7.2" r="3.2"/><circle cx="15.3" cy="7.2" r="3.2"/>' +
+           '<circle cx="8.7" cy="13.8" r="3.2"/><circle cx="15.3" cy="13.8" r="3.2"/>' +
+           '<path d="M12 10.5c.4 4 1.6 7.6 4 11"/>',
+  // Discipline / time: hourglass
+  Saturn: '<path d="M6 3h12M6 21h12"/>' +
+          '<path d="M7.5 3c0 5 4.5 6 4.5 9s-4.5 4-4.5 9M16.5 3c0 5-4.5 6-4.5 9s4.5 4 4.5 9"/>' +
+          '<path d="M9.5 18.5h5"/>',
+};
+const themeIcon = name =>
+  `<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">${THEME_ICONS[name]}</svg>`;
+
+const VS = "︎"; // show symbols as text, not emoji
+const ASPECT_NOTE = {
+  Trine: "flowing", Sextile: "friendly", Conjunction: "aligned",
+  Square: "tense", Opposition: "opposed"
+};
+
+// Planet cards
+document.getElementById("planetGrid").innerHTML = PLANETS.map(p => `
+  <article class="planet">
+    <div class="top"><span class="g glyph">${p.glyph}${VS}</span><span class="god">${p.god}</span></div>
+    <h3>${p.name}</h3>
+    <div class="theme">${themeIcon(p.name)}<span>${p.theme}</span></div>
+    <p>${p.text}</p>
+  </article>`).join("");
+
+// One-word meaning shown under each pillar
+const SHORT_THEME = {
+  Sun: "Identity", Moon: "Emotions", Mercury: "Mind", Venus: "Love",
+  Mars: "Drive", Jupiter: "Luck", Saturn: "Discipline",
+};
+
+// Columns
+const temple = document.getElementById("temple");
+temple.innerHTML = PLANETS.map(p => `
+  <div class="col tbd" id="col-${p.name}">
+    <div class="a" id="asp-${p.name}"></div>
+    <div class="shaft-wrap"><div class="shaft" id="shaft-${p.name}"></div></div>
+    <div class="g glyph">${p.glyph}${VS}</div>
+    <div class="n">${p.name}</div>
+    <div class="m">${themeIcon(p.name)}<span>${SHORT_THEME[p.name]}</span></div>
+  </div>`).join("");
+
+// ---------------- Loading overlay ----------------
+const ZODIAC = ["♈","♉","♊","♋","♌","♍","♎","♏","♐","♑","♒","♓"];
+function placeOnRing(el, glyphs, radius) {
+  el.innerHTML = glyphs.map((g, i) => {
+    const a = i * 360 / glyphs.length;
+    return `<span class="glyph" style="transform: rotate(${a}deg) translateY(-${radius}px) rotate(${-a}deg)">${g}${VS}</span>`;
+  }).join("");
+}
+placeOnRing(document.getElementById("zodiacRing"), ZODIAC, 103);
+placeOnRing(document.getElementById("planetRing"), PLANETS.map(p => p.glyph), 69);
+(function addStars() {
+  const o = document.getElementById("oracle");
+  for (let i = 0; i < 46; i++) {
+    const st = document.createElement("i");
+    st.className = "star";
+    st.style.left = (Math.random() * 100) + "%";
+    st.style.top = (Math.random() * 100) + "%";
+    st.style.animationDelay = (Math.random() * 3).toFixed(2) + "s";
+    st.style.animationDuration = (2.2 + Math.random() * 2.5).toFixed(2) + "s";
+    o.prepend(st);
+  }
+})();
+
+const ORACLE_MIN_MS = 2500;   // show it at least this long, so it never just flickers
+let oracleShownAt = 0, oracleSubTimer = null, oracleHideTimer = null;
+function showOracle() {
+  const o = document.getElementById("oracle"), sub = document.getElementById("oracleSub");
+  clearTimeout(oracleHideTimer);
+  if (!o.classList.contains("show")) oracleShownAt = Date.now();
+  o.classList.add("show");
+  o.setAttribute("aria-hidden", "false");
+  let i = 0;
+  sub.textContent = "Consulting " + PLANETS[0].god;
+  clearInterval(oracleSubTimer);
+  oracleSubTimer = setInterval(() => {
+    i = (i + 1) % PLANETS.length;
+    sub.style.opacity = 0;
+    setTimeout(() => { sub.textContent = "Consulting " + PLANETS[i].god; sub.style.opacity = 1; }, 450);
+  }, 2200);
+}
+function hideOracle(immediately) {
+  const o = document.getElementById("oracle");
+  const wait = immediately ? 0 : Math.max(0, ORACLE_MIN_MS - (Date.now() - oracleShownAt));
+  clearTimeout(oracleHideTimer);
+  oracleHideTimer = setTimeout(() => {
+    o.classList.remove("show");
+    o.setAttribute("aria-hidden", "true");
+    clearInterval(oracleSubTimer);
+  }, wait);
+}
+
+// ---------------- UI helpers ----------------
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+let ready = false, busy = false, connected = false;
+let report = {};          // name -> {sign, height, aspect}
+let busyTimer = null;
+
+function setStatus(text, state) {
+  $("statusText").textContent = text;
+  $("dot").className = "dot" + (state ? " " + state : "");
+}
+function refreshControls() {
+  const can = connected && ready && !busy;
+  $("sendBtn").disabled = !can;
+  document.querySelectorAll(".lvl-btn").forEach(b => b.disabled = !can);
+  $("connectBtn").textContent = connected ? "Disconnect" : "Connect device";
+}
+function log(line) {
+  logEl.textContent += line + "\n";
+  if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-15000);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function setBusy(on, text) {
+  busy = on;
+  clearTimeout(busyTimer);
+  if (on) {
+    setStatus(text, "busy");
+    busyTimer = setTimeout(() => { busy = false; hideOracle(true); setStatus("Ready", "on"); refreshControls(); }, 150000);  // birth chart = 7 NASA lookups
+  } else if (connected) {
+    setStatus(ready ? "Ready" : "Device is starting…", ready ? "on" : "busy");
+  }
+  refreshControls();
+}
+
+function renderReport() {
+  const names = Object.keys(report);
+  if (!names.length) return;
+  $("emptyMsg").hidden = true;
+  $("report").hidden = false;
+  const tbody = $("report").querySelector("tbody");
+  tbody.innerHTML = PLANETS.filter(p => report[p.name]).map(p => {
+    const r = report[p.name];
+    const bars = [1,2,3,4,5].map(i => `<i class="${i <= r.height ? "f" : ""}"></i>`).join("");
+    return `<tr><td><span class="glyph">${p.glyph}${VS}</span> ${p.name}</td><td>${r.sign}</td>
+      <td>${r.ref}${r.birth ? "" : ' <span style="color:var(--ink-soft)">(sign)</span>'}</td>
+      <td>${r.aspect} <span style="color:var(--ink-soft)">· ${ASPECT_NOTE[r.aspect] || ""}</span></td>
+      <td><span class="lvl">${bars}</span></td></tr>`;
+  }).join("");
+  PLANETS.forEach(p => {
+    const r = report[p.name];
+    if (!r) return;
+    $("col-" + p.name).classList.remove("tbd");
+    $("shaft-" + p.name).style.height = (r.height / 5 * 100) + "%";
+    $("asp-" + p.name).textContent = r.aspect;
+  });
+}
+
+// ---------------- Parse device output ----------------
+// e.g. "  Venus    today Capricorn   vs birth Leo         -> height 5 (Trine      )  love & beauty"
+const RE_PLANET = /^\s*(Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn)\s+today\s+(\w+)\s+vs\s+(birth|sign)\s+(\w+)\s+-> height (\d) \((\w+)\s*\)/;
+// "Today's sky vs your birth chart (Sun in Leo):"  or  "Today's sky vs Capricorn:"
+const RE_CHART = /^Today's sky vs your birth chart \(Sun in (\w+)\):/;
+const RE_SIGN = /^Today's sky vs (\w+):/;
+
+function handleLine(line) {
+  log(line);
+  if (/Ambient Horoscope.*starting/.test(line) || /^rst:/.test(line)) {
+    ready = false; setBusy(true, "Device is starting… connecting to WiFi");
+    return;
+  }
+  if (/Fetching positions/.test(line)) { setBusy(true, "Reading today's sky…"); return; }
+  if (/Reading your birth chart/.test(line)) { setBusy(true, "Reading your birth chart…"); return; }
+  if (/Visitor timed out/.test(line)) { $("resultNote").textContent = "Back to the resting display."; return; }
+  let m = line.match(RE_CHART);
+  if (m) {
+    report = {};
+    $("signLabel").textContent = "Your sun sign";
+    $("signName").textContent = m[1];
+    $("refHead").textContent = "At your birth";
+    return;
+  }
+  m = line.match(RE_SIGN);
+  if (m) {
+    report = {};
+    $("signLabel").textContent = "Compared with the sign";
+    $("signName").textContent = m[1];
+    $("refHead").textContent = "Compared with";
+    return;
+  }
+  m = line.match(RE_PLANET);
+  if (m) {
+    report[m[1]] = { sign: m[2], birth: m[3] === "birth", ref: m[4], height: +m[5], aspect: m[6] };
+    return;
+  }
+  if (/^Moving racks/.test(line)) {
+    const overlayUp = document.getElementById("oracle").classList.contains("show");
+    hideOracle();
+    if (overlayUp) setTimeout(renderReport, Math.max(0, ORACLE_MIN_MS - (Date.now() - oracleShownAt)) + 300);
+    else renderReport();
+    $("resultNote").textContent = "The columns are moving…";
+    setBusy(true, "Moving the columns…");
+    return;
+  }
+  if (/Type a birthday/.test(line)) {
+    ready = true;
+    $("resultNote").textContent = "Today's sky, " + new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+    setBusy(false);
+    return;
+  }
+  if (/All racks at level/.test(line)) { setBusy(false); return; }
+  if (/isn't a valid birthday/.test(line)) {
+    hideOracle(true);
+    setBusy(false); setStatus("That date wasn't accepted. Please check it.", "err");
+  }
+}
+
+// ---------------- Web Serial ----------------
+let port, reader, writer, readDone, writeDone;
+
+async function connect() {
+  port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200 });
+  connected = true;
+  ready = true;               // assume ready; a reset message will switch this off
+  setStatus("Connected", "on");
+  refreshControls();
+
+  const enc = new TextEncoderStream();
+  writeDone = enc.readable.pipeTo(port.writable);
+  writer = enc.writable.getWriter();
+
+  const dec = new TextDecoderStream();
+  readDone = port.readable.pipeTo(dec.writable).catch(() => {});
+  reader = dec.readable.getReader();
+
+  let buf = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, "");
+        buf = buf.slice(i + 1);
+        if (line.trim()) handleLine(line);
+      }
+    }
+  } catch (e) {
+    log("[connection lost] " + e.message);
+  }
+  await cleanup();
+}
+
+async function cleanup() {
+  try { reader && await reader.cancel(); } catch {}
+  try { await readDone; } catch {}
+  try { writer && await writer.close(); } catch {}
+  try { await writeDone; } catch {}
+  try { port && await port.close(); } catch {}
+  port = reader = writer = null;
+  connected = false; ready = false; busy = false;
+  hideOracle(true);
+  setStatus("Not connected", "");
+  refreshControls();
+}
+
+async function send(text) {
+  if (!writer) return;
+  log("> " + text);
+  await writer.write(text + "\n");
+}
+
+$("connectBtn").addEventListener("click", async () => {
+  if (connected) { await cleanup(); return; }
+  try {
+    await connect();
+  } catch (e) {
+    if (e.name === "NotFoundError") return;            // user closed the picker
+    setStatus(e.name === "InvalidStateError" || /open/i.test(e.message)
+      ? "Port is busy. Close the Arduino Serial Monitor and try again."
+      : "Couldn't connect: " + e.message, "err");
+  }
+});
+
+$("birthForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const v = $("birthday").value;                   // YYYY-MM-DD
+  if (!v) return;
+  const [y, m, d] = v.split("-");
+  setBusy(true, "Reading your birth chart…");
+  showOracle();
+  await send(`${m}/${d}/${y}`);                    // device expects MM/DD/YYYY
+});
+
+document.querySelectorAll(".lvl-btn").forEach(b =>
+  b.addEventListener("click", async () => {
+    setBusy(true, "Moving to level " + b.dataset.level + "…");
+    await send("L" + b.dataset.level);
+  })
+);
+
+$("birthday").max = new Date().toISOString().slice(0, 10);
+
+if (!("serial" in navigator)) {
+  $("unsupported").hidden = false;
+  $("connectBtn").disabled = true;
+} else {
+  navigator.serial.addEventListener("disconnect", e => {
+    if (e.target === port) { log("[device unplugged]"); cleanup(); }
+  });
+}
+</script>
+</body>
+</html>
