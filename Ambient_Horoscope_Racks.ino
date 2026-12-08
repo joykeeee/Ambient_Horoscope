@@ -11,11 +11,15 @@
   where all seven planets were on that day (noon UT) and compares each planet
   today with where THAT planet was at birth (today's Venus vs birth Venus,
   etc.), so two people of the same sign get different readings. After
-  VISITOR_TIMEOUT_MS the chart is forgotten and the racks return to the
-  default sign.
+  VISITOR_TIMEOUT_MS the chart is forgotten and every rack goes back down
+  to level 1.
 
   Sign mode: type a sign name (e.g. "Leo") and every planet is compared with
-  that one sign. The default is Capricorn.
+  that one sign. This also goes back to level 1 after VISITOR_TIMEOUT_MS.
+
+  Resting: at start-up and between visitors every rack sits at level 1.
+  The hourly NASA update only moves the racks while a visitor's reading
+  is showing.
 
   Rack hardware: micro servo -> 40-tooth, module 1 pinion (40 mm pitch
   diameter) -> 100 mm rack. 15 mm per level, 5 levels (0–60 mm).
@@ -23,7 +27,8 @@
   All seven planets have a rack. To disconnect one (e.g. while testing),
   set its servo pin to -1 in the planets[] list.
 
-  Serial Monitor (115200 baud, Newline):
+  Serial Monitor (115200 baud, Newline) or Bluetooth (the website's
+  "Connect by Bluetooth" button, or any "Nordic UART" phone app):
     MM/DD/YYYY  e.g. 01/05/2000  -> reads the birth chart, racks move
     Leo         any sign name    -> compares with one sign, racks move
     L1 .. L5                     -> force every connected rack to a level
@@ -39,7 +44,44 @@
 #include <HTTPClient.h>
 #include <time.h>
 #include <ESP32Servo.h>
+#include <BLE.h>          // built into the ESP32 board package (version 4.x)
 #include "secrets.h"
+
+// ---------- Bluetooth ----------
+// The website can connect over Bluetooth (Chrome / Edge) instead of the USB
+// cable. It uses the standard "Nordic UART" Bluetooth serial service.
+const char* BLE_NAME = "Ambient Horoscope";
+BLEStream bleSerial;
+volatile bool bleNewPeer = false;          // set when the website connects
+volatile unsigned long bleConnectedMs = 0;
+
+// Everything the sketch prints goes through Out, which sends it to the USB
+// Serial Monitor AND to a Bluetooth-connected website, one line at a time.
+class DualOut : public Print {
+public:
+  size_t write(uint8_t c) override {
+    Serial.write(c);
+    line[len++] = c;
+    if (c == '\n' || len >= sizeof(line)) sendLine();
+    return 1;
+  }
+  size_t write(const uint8_t* buf, size_t n) override {
+    for (size_t i = 0; i < n; i++) write(buf[i]);
+    return n;
+  }
+  void flush() override {
+    sendLine();
+    Serial.flush();
+  }
+private:
+  uint8_t line[160];
+  size_t len = 0;
+  void sendLine() {
+    if (len > 0 && bleSerial.isConnected()) bleSerial.write(line, len);
+    len = 0;
+  }
+};
+DualOut Out;
 
 // ---------- Settings ----------
 
@@ -111,12 +153,15 @@ const char* ASPECT_FOR_HEIGHT[6] = {
 
 const int DEFAULT_SIGN = 9;  // Capricorn
 int userSign = DEFAULT_SIGN;   // the visitor's sun sign
+bool resting = true;           // true = no visitor, racks wait at level 1
 
 // ---------- Globals ----------
 
 WiFiMulti wifiMulti;
 unsigned long lastFetchMs = 0;
 bool fetchedOnce = false;
+unsigned long lastWiFiTryMs = 0;
+WiFiClientSecure horizonsClient;   // kept open so all 7 lookups share one secure connection
 bool chartLoaded = false;        // a visitor's birth chart is in use
 unsigned long chartLoadedMs = 0;
 
@@ -162,14 +207,15 @@ void setupRacks() {
     currentAngle[i] = 0;
     targetAngle[i] = 0;
     if (!hasRack(i)) continue;
-    Serial.printf("%s rack on GPIO %d, starting at level 1\n",
+    Out.printf("%s rack on GPIO %d, starting at level 1\n",
                   planets[i].name, planets[i].servoPin);
-    Serial.flush();
+    Out.flush();
+    startupNotice("setting up the racks");
     rackServos[i].setPeriodHertz(50);
     rackServos[i].attach(planets[i].servoPin, MIN_PULSE_US, MAX_PULSE_US);
     writeRack(i, 0);          // start at the bottom (level 1)
     delay(1000);              // let this servo finish moving before the next one
-    Serial.printf("%s rack ready\n", planets[i].name);
+    Out.printf("%s rack ready\n", planets[i].name);
   }
 }
 
@@ -205,7 +251,7 @@ void updateRacks() {
 
   for (int i = 0; i < NUM_PLANETS; i++) {
     if (!hasRack(i)) continue;
-    Serial.printf("  %s rack -> %d deg (%.1f mm)\n", planets[i].name,
+    Out.printf("  %s rack -> %d deg (%.1f mm)\n", planets[i].name,
                   currentAngle[i], angleToHeight(currentAngle[i]));
   }
 }
@@ -216,40 +262,127 @@ void setAllRacksToLevel(int level) {
     if (hasRack(i)) targetAngle[i] = levelToAngle(level);
   }
   moveRacksSmooth();
-  Serial.printf("All racks at level %d (%d deg, %.0f mm)\n", level,
+  Out.printf("All racks at level %d (%d deg, %.0f mm)\n", level,
                 levelToAngle(level), (level - 1) * LEVEL_STEP_MM);
 }
 
 // ---------- WiFi + time ----------
 
-void connectWiFi() {
-  Serial.println("Connecting to WiFi...");
-  wifiMulti.addAP(HOME_SSID, HOME_PASSWORD);
-  wifiMulti.addAP(CAMPUS_SSID, CAMPUS_PASSWORD);
-
-  while (wifiMulti.run() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+// If the website has just connected by Bluetooth while the device is busy
+// starting up, tell it so (after a moment, once it is listening).
+void startupNotice(const char* stage) {
+  if (bleNewPeer && millis() - bleConnectedMs > 1500) {
+    bleNewPeer = false;
+    Out.printf("Ambient Horoscope starting: %s...\n", stage);
   }
-  Serial.println();
+}
+
+// Why the router last turned us away (filled in by a WiFi event)
+volatile int lastWiFiReason = 0;
+
+// List the WiFi networks the board can see (it only sees 2.4 GHz ones),
+// marking the ones from secrets.h.
+void listNetworks() {
+  int n = WiFi.scanNetworks();
+  Out.printf("WiFi networks this board can see: %d\n", n < 0 ? 0 : n);
+  bool found = false;
+  for (int i = 0; i < n && i < 20; i++) {
+    bool mine = WiFi.SSID(i) == HOME_SSID || WiFi.SSID(i) == CAMPUS_SSID;
+    found = found || mine;
+    Out.printf("  %-32s signal %d dBm%s\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i),
+               mine ? "   <-- in secrets.h" : "");
+  }
+  if (!found) {
+    Out.println("Neither network in secrets.h is in that list: check the spelling,");
+    Out.println("or the network is 5 GHz only / out of range.");
+  }
+  WiFi.scanDelete();
+}
+
+// A plain-English reason why WiFi isn't connected.
+const char* wifiProblem() {
+  if (String(HOME_SSID) == "YourHomeNetworkName" && String(CAMPUS_PASSWORD).length() == 0)
+    return "secrets.h still has the example network names - fill in your WiFi";
+  switch (lastWiFiReason) {
+    case WIFI_REASON_NO_AP_FOUND:
+      return "network not found - check the name in secrets.h and that it is 2.4 GHz";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_AUTH_EXPIRE:
+      return "the network rejected the password (for Berkeley-IoT: the password must be the one made for this board's MAC address)";
+    case WIFI_REASON_ASSOC_FAIL:
+    case WIFI_REASON_ASSOC_NOT_AUTHED:
+      return "the network refused this board (for Berkeley-IoT: is its MAC address registered?)";
+    default: break;
+  }
+  switch (WiFi.status()) {
+    case WL_NO_SSID_AVAIL:   return "network not found - check the name in secrets.h and that it is 2.4 GHz";
+    case WL_CONNECT_FAILED:  return "could not join - check the password in secrets.h";
+    case WL_CONNECTION_LOST: return "connection lost";
+    default:                 return "check the name and password in secrets.h, and that the network is 2.4 GHz";
+  }
+}
+
+bool timeStarted = false;
+
+void wifiConnected() {
+  if (!timeStarted) {
+    configTime(0, 0, "pool.ntp.org", "time.nist.gov");   // ask an internet time server
+    timeStarted = true;
+  }
   // Lower WiFi transmit power: its current spikes plus a servo starting up
   // are more than USB power can handle. Fine when the router is nearby.
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
-  Serial.print("WiFi connected to ");
-  Serial.print(WiFi.SSID());
-  Serial.print(", IP ");
-  Serial.println(WiFi.localIP());
+  Out.print("WiFi connected to ");
+  Out.print(WiFi.SSID());
+  Out.print(", IP ");
+  Out.println(WiFi.localIP());
 }
 
-// Ask an internet time server for the current time (UTC).
-void syncClock() {
-  Serial.print("Getting time");
-  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
-  while (time(nullptr) < 1700000000) {  // any real date is after Nov 2023
-    delay(500);
-    Serial.print(".");
+// Try to join WiFi for up to timeoutMs, printing progress as whole lines.
+// Returns false if it didn't connect; loop() keeps trying in the background.
+bool connectWiFi(unsigned long timeoutMs) {
+  Out.println("Connecting to WiFi...");
+  unsigned long startMs = millis(), lastNoteMs = millis();
+  WiFi.mode(WIFI_STA);     // start the radio first, so the MAC address and scan are real
+  delay(100);
+  Out.printf("This board's MAC address: %s\n", WiFi.macAddress().c_str());
+  listNetworks();          // scan before trying to join (a scan while joining finds nothing)
+  while (millis() - startMs < timeoutMs) {
+    if (wifiMulti.run(10000) == WL_CONNECTED) {
+      wifiConnected();
+      return true;
+    }
+    startupNotice("connecting to WiFi");
+    if (millis() - lastNoteMs >= 5000) {
+      Out.printf("Still connecting to WiFi (%lus): %s\n", (millis() - startMs) / 1000, wifiProblem());
+      if (lastWiFiReason)
+        Out.printf("  (router's reason code %d: %s)\n", lastWiFiReason,
+                   WiFi.STA.disconnectReasonName((wifi_err_reason_t)lastWiFiReason));
+      lastNoteMs = millis();
+    }
+    delay(250);
   }
-  Serial.println(" done.");
+  Out.printf("No WiFi yet: %s. Will keep trying; L1-L5 still work.\n", wifiProblem());
+  return false;
+}
+
+bool clockOk() {
+  return time(nullptr) > 1700000000;   // any real date is after Nov 2023
+}
+
+// Wait up to timeoutMs for the internet time server (it keeps syncing in the
+// background after this, as soon as WiFi is up).
+void syncClock(unsigned long timeoutMs) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  Out.println("Getting time...");
+  unsigned long startMs = millis();
+  while (!clockOk() && millis() - startMs < timeoutMs) {
+    startupNotice("getting the time");
+    delay(250);
+  }
+  Out.println(clockOk() ? "Time: done." : "Time: no answer yet (does this WiFi need a login page?). Will keep trying.");
 }
 
 // Format a UTC time as YYYY-MM-DD.
@@ -327,19 +460,26 @@ bool parseLongitude(const String& body, double& longitude) {
 // `label` is only used in error messages.
 bool fetchLongitudeAt(const char* label, const char* bodyId,
                       const String& start, const String& stop, double& lonOut) {
-  WiFiClientSecure client;
-  client.setInsecure();  // prototype: skip certificate check (add JPL root CA later)
+  horizonsClient.setInsecure();  // prototype: skip certificate check (add JPL root CA later)
+  String url = buildHorizonsUrl(bodyId, start, stop);
 
   HTTPClient http;
   http.setTimeout(20000);
-  if (!http.begin(client, buildHorizonsUrl(bodyId, start, stop))) {
-    Serial.printf("  %s: could not start request\n", label);
-    return false;
+  http.setReuse(true);           // keep the secure connection open for the next planet
+  int status = -1;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (!http.begin(horizonsClient, url)) {
+      Out.printf("  %s: could not start request\n", label);
+      return false;
+    }
+    status = http.GET();
+    if (status > 0) break;
+    // The kept-open connection had gone stale: close it and try once more
+    http.end();
+    horizonsClient.stop();
   }
-
-  int status = http.GET();
   if (status != HTTP_CODE_OK) {
-    Serial.printf("  %s: HTTP error %d\n", label, status);
+    Out.printf("  %s: HTTP error %d\n", label, status);
     http.end();
     return false;
   }
@@ -350,8 +490,8 @@ bool fetchLongitudeAt(const char* label, const char* bodyId,
   double lon;
   if (!parseLongitude(body, lon)) {
     // Horizons can reply 200 OK with an error message instead of data
-    Serial.printf("  %s: no data in reply. Start of reply:\n", label);
-    Serial.println(body.substring(0, 300));
+    Out.printf("  %s: no data in reply. Start of reply:\n", label);
+    Out.println(body.substring(0, 300));
     return false;
   }
 
@@ -375,14 +515,19 @@ bool fetchLongitude(Planet& p) {
 }
 
 void fetchAllPlanets() {
-  Serial.println();
-  Serial.println("Fetching positions from JPL Horizons...");
+  Out.println();
+  Out.println("Fetching positions from JPL Horizons...");
+  unsigned long startMs = millis();
   for (int i = 0; i < NUM_PLANETS; i++) {
-    if (!fetchLongitude(planets[i]) && planets[i].hasData) {
-      Serial.printf("  %s: keeping last known value\n", planets[i].name);
+    if (fetchLongitude(planets[i])) {
+      Out.printf("  %s ok (%d/%d)\n", planets[i].name, i + 1, NUM_PLANETS);
+    } else if (planets[i].hasData) {
+      Out.printf("  %s: keeping last known value\n", planets[i].name);
     }
-    delay(500);  // be polite to the server between requests
+    delay(100);  // be polite to the server between requests
   }
+  horizonsClient.stop();   // free the memory until next time
+  Out.printf("Sky updated in %.1f s\n", (millis() - startMs) / 1000.0);
 }
 
 // ---------- Aspect logic ----------
@@ -403,22 +548,22 @@ int referenceSignFor(const Planet& p) {
 }
 
 void printReport() {
-  Serial.println();
+  Out.println();
   if (chartLoaded) {
-    Serial.printf("Today's sky vs your birth chart (Sun in %s):\n", SIGNS[userSign]);
+    Out.printf("Today's sky vs your birth chart (Sun in %s):\n", SIGNS[userSign]);
   } else {
-    Serial.printf("Today's sky vs %s:\n", SIGNS[userSign]);
+    Out.printf("Today's sky vs %s:\n", SIGNS[userSign]);
   }
   for (int i = 0; i < NUM_PLANETS; i++) {
     Planet& p = planets[i];
     if (!p.hasData) {
-      Serial.printf("  %-8s no data yet\n", p.name);
+      Out.printf("  %-8s no data yet\n", p.name);
       continue;
     }
     int sign = signIndexOf(p.longitude);
     int ref = referenceSignFor(p);
     int height = rackHeightFor(sign, ref);
-    Serial.printf("  %-8s today %-11s vs %s %-11s -> height %d (%-11s)  %s%s\n",
+    Out.printf("  %-8s today %-11s vs %s %-11s -> height %d (%-11s)  %s%s\n",
                   p.name, SIGNS[sign], p.hasNatal ? "birth" : "sign ", SIGNS[ref],
                   height, ASPECT_FOR_HEIGHT[height], p.meaning,
                   hasRack(i) ? "" : "  [no rack yet]");
@@ -435,9 +580,9 @@ void clearChart() {
 // visitor's chart/sign or the planet positions change.
 void showResult() {
   printReport();
-  Serial.println("Moving racks...");
+  Out.println("Moving racks...");
   updateRacks();
-  Serial.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
+  Out.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
 }
 
 // ---------- Birthday -> sun sign ----------
@@ -509,21 +654,30 @@ void setChartFromBirthday(int month, int day, int year) {
   snprintf(start, sizeof(start), "%04d-%02d-%02d 12:00", year, month, day);
   snprintf(stop, sizeof(stop), "%04d-%02d-%02d 12:00", nextYear, nextMonth, nextDay);
 
-  clearChart();
-  Serial.println("Reading your birth chart from JPL Horizons...");
-  int loaded = 0;
-  if (WiFi.status() == WL_CONNECTED) {
-    for (int i = 0; i < NUM_PLANETS; i++) {
-      Planet& p = planets[i];
-      double lon;
-      if (fetchLongitudeAt(p.name, p.horizonsId, String(start), String(stop), lon)) {
-        p.natalLongitude = lon;
-        p.hasNatal = true;
-        loaded++;
-      }
-      delay(500);  // be polite to the server between requests
-    }
+  if (WiFi.status() != WL_CONNECTED || !clockOk()) {
+    Out.printf("No WiFi, so the birth chart can't be read yet (%s).\n",
+               WiFi.status() != WL_CONNECTED ? wifiProblem() : "waiting for the time server");
+    Out.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
+    return;
   }
+
+  clearChart();
+  Out.println("Reading your birth chart from JPL Horizons...");
+  unsigned long startMs = millis();
+  int loaded = 0;
+  for (int i = 0; i < NUM_PLANETS; i++) {
+    Planet& p = planets[i];
+    double lon;
+    if (fetchLongitudeAt(p.name, p.horizonsId, String(start), String(stop), lon)) {
+      p.natalLongitude = lon;
+      p.hasNatal = true;
+      loaded++;
+      Out.printf("  %s ok (%d/%d)\n", p.name, i + 1, NUM_PLANETS);
+    }
+    delay(100);  // be polite to the server between requests
+  }
+  horizonsClient.stop();
+  Out.printf("Birth chart read in %.1f s\n", (millis() - startMs) / 1000.0);
 
   // Sun sign: from the birth Sun if we got it, otherwise the date table.
   Planet& sun = planets[0];
@@ -531,25 +685,32 @@ void setChartFromBirthday(int month, int day, int year) {
     userSign = signIndexOf(sun.natalLongitude);
   } else {
     userSign = approxSignFromDate(month, day);
-    Serial.println("Couldn't get the birth Sun; using the date table for the sign.");
+    Out.println("Couldn't get the birth Sun; using the date table for the sign.");
   }
 
   // Any planet we couldn't fetch is compared with the sun sign instead.
   if (loaded < NUM_PLANETS) {
-    Serial.printf("Loaded %d of %d birth positions; the rest use the sun sign.\n",
+    Out.printf("Loaded %d of %d birth positions; the rest use the sun sign.\n",
                   loaded, NUM_PLANETS);
   }
 
   chartLoaded = loaded > 0;
   chartLoadedMs = millis();
+  resting = false;
   showResult();
 }
 
-// ---------- Serial input (stand-in for the physical keypad) ----------
+// ---------- Input from USB Serial or Bluetooth (stand-in for the physical keypad) ----------
 
 void checkSerialInput() {
-  if (!Serial.available()) return;
-  String input = Serial.readStringUntil('\n');
+  String input;
+  if (Serial.available()) {
+    input = Serial.readStringUntil('\n');
+  } else if (bleSerial.available()) {
+    input = bleSerial.readStringUntil('\n');
+  } else {
+    return;
+  }
   input.trim();
   if (input.length() == 0) return;
 
@@ -559,7 +720,7 @@ void checkSerialInput() {
     if (parseBirthday(input, month, day, year)) {
       setChartFromBirthday(month, day, year);
     } else {
-      Serial.println("That isn't a valid birthday. Use MM/DD/YYYY, e.g. 01/05/2000.");
+      Out.println("That isn't a valid birthday. Use MM/DD/YYYY, e.g. 01/05/2000.");
     }
     return;
   }
@@ -570,7 +731,7 @@ void checkSerialInput() {
     if (level >= 1 && level <= NUM_LEVELS) {
       setAllRacksToLevel(level);
     } else {
-      Serial.println("Level must be L1 to L5.");
+      Out.println("Level must be L1 to L5.");
     }
     return;
   }
@@ -580,11 +741,13 @@ void checkSerialInput() {
     if (input.equalsIgnoreCase(SIGNS[i])) {
       clearChart();
       userSign = i;
+      chartLoadedMs = millis();
+      resting = false;
       showResult();
       return;
     }
   }
-  Serial.println("Type a birthday as MM/DD/YYYY (e.g. 01/05/2000), a sign name, or L1-L5.");
+  Out.println("Type a birthday as MM/DD/YYYY (e.g. 01/05/2000), a sign name, or L1-L5.");
 }
 
 // ---------- Main ----------
@@ -592,37 +755,78 @@ void checkSerialInput() {
 void setup() {
   Serial.begin(115200);
   delay(1000);
-  Serial.println();
-  Serial.println("Ambient Horoscope (Racks) starting");
+  Out.println();
+  Out.println("Ambient Horoscope (Racks) starting");
 
-  connectWiFi();
-  syncClock();
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+    lastWiFiReason = info.wifi_sta_disconnected.reason;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
+  // WiFi first, with Bluetooth still off: they share one radio, and joining
+  // WiFi is slow and unreliable while Bluetooth is already running.
+  wifiMulti.addAP(HOME_SSID, HOME_PASSWORD);
+  wifiMulti.addAP(CAMPUS_SSID, CAMPUS_PASSWORD);
+  connectWiFi(45000);   // give up after 45 s; loop() keeps trying
+  lastWiFiTryMs = millis();
+  syncClock(15000);
+
+  bleSerial.onConnect([](const BLEConnInfo&) {
+    bleConnectedMs = millis();
+    bleNewPeer = true;
+  });
+  if (bleSerial.begin(BLE_NAME)) {
+    Out.printf("Bluetooth ready as \"%s\"\n", BLE_NAME);
+  } else {
+    Out.println("Bluetooth could not start (USB still works)");
+  }
   delay(500);      // let WiFi settle before the servos draw power
   setupRacks();
+  Out.println("Ready.");
+  Out.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
+  bleNewPeer = false;
 }
 
 void loop() {
-  // Reconnect if WiFi dropped
-  if (WiFi.status() != WL_CONNECTED) {
-    wifiMulti.run();
+  // The website just connected by Bluetooth: tell it the device is ready
+  if (bleNewPeer && millis() - bleConnectedMs > 1500) {
+    bleNewPeer = false;
+    Out.println(WiFi.status() == WL_CONNECTED ? "Ready." : "Ready (no WiFi yet, so only L1-L5 work).");
+    Out.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
   }
 
-  if (!fetchedOnce || millis() - lastFetchMs >= FETCH_INTERVAL_MS) {
-    if (WiFi.status() == WL_CONNECTED) {
-      fetchAllPlanets();
+  // (Re)connect WiFi every 30 s while it is down, without blocking for long
+  if (WiFi.status() != WL_CONNECTED && millis() - lastWiFiTryMs >= 30000) {
+    if (wifiMulti.run(10000) == WL_CONNECTED) {
+      wifiConnected();
+    } else {
+      Out.printf("Still no WiFi: %s\n", wifiProblem());
+    }
+    lastWiFiTryMs = millis();
+  }
+
+  // Get today's sky as soon as WiFi and the clock are ready, then once an hour
+  if ((!fetchedOnce || millis() - lastFetchMs >= FETCH_INTERVAL_MS) &&
+      WiFi.status() == WL_CONNECTED && clockOk()) {
+    fetchAllPlanets();
+    if (resting) {
+      Out.println("Racks resting at level 1.");
+      Out.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
+    } else {
       showResult();
     }
     lastFetchMs = millis();
     fetchedOnce = true;
   }
 
-  // Forget the visitor's chart after a while and return to the default sign
-  if (chartLoaded && millis() - chartLoadedMs >= VISITOR_TIMEOUT_MS) {
+  // Forget the visitor's reading after a while and lower every rack to level 1
+  if (!resting && millis() - chartLoadedMs >= VISITOR_TIMEOUT_MS) {
     clearChart();
     userSign = DEFAULT_SIGN;
-    Serial.println();
-    Serial.println("Visitor timed out; back to the default sign.");
-    showResult();
+    resting = true;
+    Out.println();
+    Out.println("Visitor timed out; racks back to level 1.");
+    setAllRacksToLevel(1);
+    Out.println("Type a birthday (MM/DD/YYYY), a sign name, or L1-L5.");
   }
 
   checkSerialInput();
